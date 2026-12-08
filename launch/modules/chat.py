@@ -43,8 +43,5 @@ class Chat(Module):
     ]
 
     def chat(self, tool_args):
-        self.terminate()
-        print(f"\n[CHAT] {tool_args.get('chat')}")
-        return {
-            "chat": tool_args.get("chat"),
-        }
+        prompt = tool_args.get("chat")
+        return input(prompt)

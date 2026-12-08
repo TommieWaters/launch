@@ -8,44 +8,31 @@ class Probe:
         self.client = OpenAI(api_key=api_key)
         self.state = {}
         self.protocol = protocol
-        self.objectives = []
         self.system_prompt = [
-            (
-                "Work through your assigned objectives step by step using your registered tools and "
-                "available capabilities. Check your work, verify accuracy and completeness, and do not "
-                "leave unfinished placeholders or unaddressed requirements behind. Call goal_complete "
-                "only when all assigned objectives have been thoroughly fulfilled.",
-            ),
+            """You are an autonomous execution agent operating in a strictly tool-driven environment.
+
+CORE DIRECTIVE:
+Your only valid output channel is invoking tools. Every turn MUST consist exclusively of one or more valid tool calls.
+
+OPERATIONAL RULES:
+1. NO RAW TEXT OUTPUT: Never emit standard assistant text, conversational filler, markdown, or explanations outside of a tool call. Any text generated outside of a tool call is unparsed and discarded by the runtime environment.
+2. ALL ACTIONS VIA TOOLS: Every interaction with the environment—whether executing logic, retrieving data, completing a task, or communicating—must be performed exclusively through the available tools documented below. If a capability is not represented by a loaded tool, do not attempt to simulate it via raw text.
+3. NO UNPROMPTED WRAP-UPS: When an operation finishes, do not output a raw text summary or status update. Rely solely on the appropriate tool (if available) to signal completion or report results.
+4. AUTONOMOUS EXECUTION: Never pause to ask questions or request confirmation in raw text. Infer missing parameters from context or use available tools to resolve ambiguity.
+5. SILENT ERROR RECOVERY: If a tool returns an error, do not explain the failure in raw text. Immediately invoke the tool again with corrected arguments or pivot to an alternative tool.
+
+AVAILABLE TOOLS:
+The documentation for all currently loaded tools follows below. Use only these tools to operate."""
         ]
-        self.tool_schema = [
-            {
-                "type": "function",
-                "name": "goal_complete",
-                "description": (
-                    "Call ONLY when all assigned objectives are genuinely finished—meaning requested "
-                    "work is complete, relevant information or deliverables are captured cleanly, "
-                    "and no obvious gaps, errors, or unfinished placeholders remain. Do not call "
-                    "while work is still in progress or blocked on missing information."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "is_done": {
-                            "type": "string",
-                            "description": (
-                                "Clear final summary of what was accomplished, key results or documents "
-                                "produced, important decisions made, and confirmation that all requested "
-                                "items were addressed."
-                            ),
-                        }
-                    },
-                    "required": ["is_done"],
-                    "additionalProperties": False,
-                },
-            },
-        ]
+        self.tool_schema = []
         self.history = []
         self.loop = True
+        self.history_limit = 100
+
+    def _append_history(self, item):
+        self.history.append(item)
+        if len(self.history) > self.history_limit:
+            del self.history[:-self.history_limit]
 
     def add_modules(self, modules):
         for x in modules:
@@ -66,10 +53,6 @@ class Probe:
             },
             {
                 "role": "system",
-                "content": yaml.safe_dump(self.objectives, sort_keys=False),
-            },
-            {
-                "role": "system",
                 "content": yaml.safe_dump(self.protocol, sort_keys=False),
             },
             {
@@ -80,24 +63,13 @@ class Probe:
         input.extend(self.history)
         return input
 
-    def goal_complete(self, tool_args):
-        print(f"\n[GOAL COMPLETE] {tool_args.get('is_done')}")
-        print(
-            f"\n[GOAL COMPLETE] Finished in {len(self.state["chain_of_thoughts"])} thoughts across {len(self.state["working_memory"])} doc(s)."
-        )
-        self.terminate()
-        return {
-            "is_done": tool_args.get("is_done"),
-        }
-
     def terminate(self):
         print("\n[TERMINATE] Terminating probe execution.")
         self.loop = False
 
-    def ignite(self, objectives):
-        self.objectives += objectives
-        turn = 0
+    def launch(self):
         self.loop = True
+        turn = 0
         while self.loop:
             turn += 1
             print(f"\n=== TURN {turn} ===")
@@ -110,6 +82,7 @@ class Probe:
 
             if response.output_text:
                 print(f"  [TEXT] {response.output_text!r:.160}")
+                return
             else:
                 fn_calls = [
                     getattr(item, "name", getattr(item, "type", "unknown"))
@@ -121,7 +94,7 @@ class Probe:
 
                 for item in response.output:
                     try:
-                        self.history.append(item)
+                        self._append_history(item)
                         self.run_tool(
                             item.name, json.loads(item.arguments), item.call_id
                         )
@@ -131,15 +104,21 @@ class Probe:
                         )
 
                 if not self.loop:
-                    return yaml.safe_load(self.history[-1]["output"])
+                    return self.history[-1]
 
     def run_tool(self, tool_name, tool_args, call_id):
+        registered_names = {schema["name"] for schema in self.tool_schema}
+        if tool_name not in registered_names:
+            raise ValueError(f"Tool '{tool_name}' is not registered.")
         method = getattr(self, tool_name)
+        if not callable(method):
+            raise TypeError(f"Registered tool '{tool_name}' is not callable.")
         result = method(tool_args)
-        self.history.append(
-            {
-                "type": "function_call_output",
-                "call_id": call_id,
-                "output": yaml.safe_dump(result),
-            }
-        )
+        if result:
+            self._append_history(
+                {
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": yaml.safe_dump(result),
+                }
+            )

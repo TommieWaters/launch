@@ -8,7 +8,7 @@ class Module:
 
     def apply_to(self, agent):
         for attribute_name, attribute_value in self.state.items():
-            if not agent.state.get(attribute_name):
+            if attribute_name not in agent.state:
                 print(
                     f"Adding attribute '{attribute_name}' to agent with value: {attribute_value}"
                 )

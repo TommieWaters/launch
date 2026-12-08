@@ -47,7 +47,10 @@ class ChainOfThought(Module):
         self.state = {"chain_of_thoughts": []}
 
     def add_to_chain_of_thoughts(self, thought):
-        self.state["chain_of_thoughts"].append(thought)
+        thoughts = self.state["chain_of_thoughts"]
+        thoughts.append(thought)
+        if len(thoughts) > 100:
+            del thoughts[:-100]
         output = f"Chain of thoughts updated: {thought}"
         print(f"  [THOUGHT #{len(self.state["chain_of_thoughts"])}] {thought}")
         return output

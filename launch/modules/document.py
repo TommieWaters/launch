@@ -155,3 +155,8 @@ class Documents(Module):
             )
 
         return f"Document '{title}' updated in working memory (net change {delta_chars:+d} chars)."
+
+    def get_document(self, name):
+        """this is a user ownly function not for ai to call"""
+
+        return self.state["working_memory"][name]

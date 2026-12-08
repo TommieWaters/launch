@@ -1,9 +1,27 @@
+from __future__ import annotations
+
+import os
 from pathlib import Path
+from typing import Any
+
 from .module import Module
 
 
 class FileSystem(Module):
     root_dir = "./workspace"
+    ignored_dirs = {
+        "__pycache__",
+        "node_modules",
+        "dist",
+        "build",
+        "venv",
+        "env",
+        ".tox",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        "egg-info",
+    }
     tool_schema = [
         {
             "type": "function",
@@ -23,14 +41,19 @@ class FileSystem(Module):
             "type": "function",
             "name": "write_file",
             "description": (
-                "Scan documents in working memory and save any document whose first line "
-                "is a valid relative workspace path to that path on disk (stripping the "
-                "first line). Documents whose first line is not a valid path are skipped."
+                "Write the working-memory document named by a relative workspace path. "
+                "The document's first line must be that path; it is stripped before "
+                "writing. Existing files inside the workspace may be overwritten."
             ),
             "parameters": {
                 "type": "object",
-                "properties": {},
-                "required": [],
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative file path of the working-memory document to write.",
+                    },
+                },
+                "required": ["path"],
                 "additionalProperties": False,
             },
         },
@@ -62,18 +85,32 @@ class FileSystem(Module):
             "Use list_files() to see the files and folders in the workspace. "
             "Use read_file(path) to load a workspace file into working memory with its "
             "path on the first line so you can edit it and save it back. "
-            "Use write_file() with no arguments to save working-memory documents whose "
-            "first line is a valid relative path (the first line is stripped when written). "
-            "Documents without a valid path on line one stay in working memory and are skipped."
+            "if reading in multiple files read them in one batch rather than one function call at a time"
+            "Use write_file(path) to save the working-memory document keyed by that relative "
+            "path. Its first line must match the path and is stripped before writing; "
+            "existing files inside the workspace may be overwritten."
         ),
     ]
 
-    def __init__(self, root_dir=None):
-        target_root = root_dir if root_dir is not None else FileSystem.root_dir
+    def __init__(self, root_dir: str | os.PathLike[str] | None = None) -> None:
+        target_root = root_dir if root_dir is not None else self.root_dir
         self.root_dir = str(Path(target_root).resolve())
-        print(f"  [FS INIT] root_dir={self.root_dir}")
+        self._log(f"  [FS INIT] root_dir={self.root_dir}")
 
-    def _resolve_workspace_path(self, rel_path):
+    def _log(self, message: str) -> None:
+        try:
+            print(message)
+        except Exception:
+            pass
+
+    def _is_hidden(self, name: str) -> bool:
+        return name.startswith(".") and name not in {".", ".."}
+
+    def _is_ignored_dir(self, name: str) -> bool:
+        ignored = getattr(self, "ignored_dirs", FileSystem.ignored_dirs)
+        return name in ignored or name.endswith(".egg-info")
+
+    def _resolve_workspace_path(self, rel_path: Any) -> tuple[Path, Path]:
         configured_root = getattr(self, "root_dir", FileSystem.root_dir)
         root = Path(configured_root).resolve()
         root.mkdir(parents=True, exist_ok=True)
@@ -84,122 +121,140 @@ class FileSystem(Module):
         candidate = Path(rel_path.strip())
         if candidate.is_absolute():
             raise ValueError(
-                f"Absolute paths are not allowed ('{rel_path}'). Provide a path relative to the workspace root."
+                f"Absolute paths are not allowed ('{rel_path}'). "
+                "Provide a path relative to the workspace root."
             )
 
         target = (root / candidate).resolve()
-        if target != root and root not in target.parents:
+        if not target.is_relative_to(root):
             raise ValueError(
                 f"Path '{rel_path}' escapes the workspace directory ('{root}')."
             )
 
         return root, target
 
-    def write_file(self, tool_args=None):
+    def write_file(self, tool_args: dict[str, Any] | None = None) -> str:
+        rel_path = (tool_args or {}).get("path")
+        root, target = self._resolve_workspace_path(rel_path)
+        if target == root:
+            raise ValueError("A file path inside the workspace is required.")
+
+        rel_display = str(target.relative_to(root))
         working_memory = self.state.get("working_memory", {})
-        print(f"  [WRITE START] docs in working_memory: {list(working_memory.keys())}")
-        written = []
+        raw_content = working_memory[rel_display]
+        if not isinstance(raw_content, str) or not raw_content:
+            raise ValueError(
+                f"Working-memory document '{rel_display}' is empty or invalid."
+            )
 
-        for doc_name, raw_content in working_memory.items():
-            if not isinstance(raw_content, str) or not raw_content:
-                print(f"  [WRITE SKIP] '{doc_name}': empty or non-string content")
-                continue
+        lines = raw_content.splitlines(keepends=True)
+        first_line = lines[0].rstrip("\r\n")
+        _, header_target = self._resolve_workspace_path(first_line)
+        if header_target != target:
+            raise ValueError(
+                f"Document '{rel_display}' has path header '{first_line}', which does not match the requested path."
+            )
 
-            lines = raw_content.splitlines(keepends=True)
-            first_line = lines[0].rstrip("\r\n")
-
-            try:
-                root, target = self._resolve_workspace_path(first_line)
-                if target == root:
-                    print(
-                        f"  [WRITE SKIP] '{doc_name}': first line '{first_line}' resolves to workspace root"
-                    )
-                    continue
-            except Exception as e:
-                print(
-                    f"  [WRITE SKIP] '{doc_name}': first line '{first_line}' not a valid path ({e})"
-                )
-                continue
-
-            body = "".join(lines[1:])
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(body, encoding="utf-8")
-            except Exception as e:
-                msg = f"  [WRITE ERR] {first_line}: {e}"
-                print(msg)
-                continue
-
-            rel_display = str(target.relative_to(root))
-            written.append(rel_display)
-            print(f"  [WRITE] '{doc_name}' -> '{rel_display}' ({len(body)} chars)")
-
-        if not written:
-            result = "No working-memory documents had a valid workspace path on the first line."
-            print(f"  [WRITE DONE] {result}")
-            return result
-        result = f"Wrote workspace files: {', '.join(written)}."
-        print(f"  [WRITE DONE] {result}")
+        body = "".join(lines[1:])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+        result = f"Wrote workspace file: {rel_display}."
+        self._log(f"  [WRITE] '{rel_display}' ({len(body)} chars)")
         return result
 
-    def read_file(self, tool_args):
-        rel_path = tool_args.get("path")
-        print(f"  [READ START] path='{rel_path}'")
+    def read_file(self, tool_args: dict[str, Any] | None = None) -> str:
+        rel_path = (tool_args or {}).get("path")
+        self._log(f"  [READ START] path='{rel_path}'")
 
         try:
             root, target = self._resolve_workspace_path(rel_path)
             if not target.exists():
-                msg = f"  [READ MISS] '{rel_path}' not found."
-                print(msg)
+                self._log(f"  [READ MISS] '{rel_path}' not found.")
                 return f"Read failed: file '{rel_path}' does not exist in workspace."
             if target.is_dir():
                 msg = f"Read failed: '{rel_path}' is a directory, not a file."
-                print(f"  [READ ERR] {msg}")
+                self._log(f"  [READ ERR] {msg}")
                 return msg
 
             content = target.read_text(encoding="utf-8")
             rel_display = str(target.relative_to(root))
             doc_content = f"{rel_display}\n{content}"
-            self.create_document({"title": target.name, "content": doc_content})
-        except Exception as e:
-            msg = f"  [READ ERR] {rel_path}: {e}"
-            print(msg)
-            return f"Read failed: {e}"
+            self.create_document({"title": rel_display, "content": doc_content})
+        except Exception as exc:
+            self._log(f"  [READ ERR] {rel_path}: {exc}")
+            return f"Read failed: {exc}"
 
-        result = f"Loaded '{rel_display}' into working memory document '{target.name}'."
-        print(f"  [READ DONE] {result}")
+        result = f"Loaded '{rel_display}' into working memory document '{rel_display}'."
+        self._log(f"  [READ DONE] {result}")
         return result
 
-    def list_files(self, tool_args=None):
+    def list_files(self, tool_args: dict[str, Any] | None = None) -> str:
         configured_root = getattr(self, "root_dir", FileSystem.root_dir)
-        print(f"  [LIST START] root_dir='{configured_root}'")
+        self._log(f"  [LIST START] root_dir='{configured_root}'")
+
         try:
-            root, target = self._resolve_workspace_path(".")
-            if not target.exists():
+            _, target = self._resolve_workspace_path(".")
+            if not target.exists() or not target.is_dir():
                 result = "Workspace directory is empty."
-                print(f"  [LIST DONE] {result}")
+                self._log(f"  [LIST DONE] {result}")
                 return result
 
-            entries = sorted(
-                target.rglob("*"),
-                key=lambda p: p.relative_to(root).parts,
-            )
-            if not entries:
+            dir_count = 0
+            file_count = 0
+            lines: list[str] = ["."]
+
+            def walk_dir(current_dir: Path, prefix: str) -> None:
+                nonlocal dir_count, file_count
+
+                try:
+                    children = [
+                        entry
+                        for entry in current_dir.iterdir()
+                        if not self._is_hidden(entry.name)
+                    ]
+                except OSError:
+                    return
+
+                # Sort case-insensitively with directories/files in deterministic order
+                children.sort(key=lambda p: p.name.lower())
+
+                total = len(children)
+                for idx, entry in enumerate(children):
+                    is_last = idx == total - 1
+                    connector = "└── " if is_last else "├── "
+                    next_prefix = prefix + ("    " if is_last else "│   ")
+
+                    is_dir = False
+                    try:
+                        is_dir = entry.is_dir()
+                    except OSError:
+                        is_dir = False
+
+                    if is_dir:
+                        dir_count += 1
+                        lines.append(f"{prefix}{connector}{entry.name}")
+                        if not self._is_ignored_dir(entry.name):
+                            walk_dir(entry, next_prefix)
+                    else:
+                        file_count += 1
+                        lines.append(f"{prefix}{connector}{entry.name}")
+
+            walk_dir(target, "")
+
+            if dir_count == 0 and file_count == 0:
                 result = "Workspace directory is empty."
-                print(f"  [LIST DONE] {result}")
+                self._log(f"  [LIST DONE] {result}")
                 return result
 
-            lines = []
-            for entry in entries:
-                parts = entry.relative_to(root).parts
-                indent = "  " * (len(parts) - 1)
-                suffix = "/" if entry.is_dir() else ""
-                lines.append(f"{indent}{parts[-1]}{suffix}")
+            dir_word = "directory" if dir_count == 1 else "directories"
+            file_word = "file" if file_count == 1 else "files"
+            lines.append(f"\n{dir_count} {dir_word}, {file_count} {file_word}")
 
             result = "\n".join(lines)
-            print(f"  [LIST DONE] ({len(lines)} entries)\n{result}")
+            self._log(
+                f"  [LIST DONE] ({dir_count} {dir_word}, {file_count} {file_word})\n{result}"
+            )
             return result
-        except Exception as e:
-            msg = f"  [LIST ERR] {e}"
-            print(msg)
-            return f"List failed: {e}"
+        except Exception as exc:
+            self._log(f"  [LIST ERR] {exc}")
+            return f"List failed: {exc}"
