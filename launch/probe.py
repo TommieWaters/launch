@@ -1,13 +1,28 @@
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+
 from openai import OpenAI
 import yaml
-import json
+
+from .diagnostics import DiagnosticSession
+from .diagnostics.logging_bridge import configure_run_logging
+from .diagnostics.session import active_call_id, active_session
+
+
+logger = logging.getLogger(__name__)
 
 
 class Probe:
-    def __init__(self, api_key, protocol) -> None:
+    def __init__(self, api_key, protocol, *, ui: bool = False,
+                 logging_file: bool = False) -> None:
         self.client = OpenAI(api_key=api_key)
         self.state = {}
         self.protocol = protocol
+        self.ui = ui
+        self.logging_file = logging_file
         self.system_prompt = [
             """You are an autonomous execution agent operating in a strictly tool-driven environment.
 
@@ -39,14 +54,20 @@ The documentation for all currently loaded tools follows below. Use only these t
             x.apply_to(self)
 
     def get_input_list(self):
+        documents = self.state.get("working_memory", {})
         doc_summary = {
-            k: f"{len(v.splitlines())}L/{len(v)}C"
-            for k, v in self.state["working_memory"].items()
+            key: f"{len(value.splitlines())}L/{len(value)}C"
+            for key, value in documents.items()
+            if isinstance(value, str)
         }
-        print(
-            f"\n[STATE] docs={doc_summary} | cot_entries={len(self.state["chain_of_thoughts"])} | history_items={len(self.history)}"
+        chain_of_thoughts = self.state.get("chain_of_thoughts", [])
+        logger.debug(
+            "State summary docs=%s cot_entries=%s history_items=%s",
+            doc_summary,
+            len(chain_of_thoughts),
+            len(self.history),
         )
-        input = [
+        input_list = [
             {
                 "role": "system",
                 "content": yaml.safe_dump(self.system_prompt, sort_keys=False),
@@ -60,19 +81,84 @@ The documentation for all currently loaded tools follows below. Use only these t
                 "content": yaml.safe_dump(self.state, sort_keys=False),
             },
         ]
-        input.extend(self.history)
-        return input
+        input_list.extend(self.history)
+        return input_list
 
     def terminate(self):
-        print("\n[TERMINATE] Terminating probe execution.")
+        logger.info("Probe termination requested")
         self.loop = False
 
     def launch(self):
+        """Run the probe, optionally within an isolated diagnostics session."""
+        if not (self.ui or self.logging_file):
+            return self._launch_loop()
+
+        session = DiagnosticSession()
+        session_token = active_session.set(session)
+        call_token = active_call_id.set(None)
+        logging_scope = None
+        server = None
+        try:
+            try:
+                logging_scope = configure_run_logging(
+                    session, ui=self.ui, logging_file=self.logging_file
+                )
+            except Exception as exc:
+                logger.warning("Unable to initialize diagnostic logging: %s", exc)
+
+            session.emit("run_started")
+            if self.ui:
+                try:
+                    import webbrowser
+
+                    from .diagnostics.server import DiagnosticServer
+
+                    server = DiagnosticServer(session)
+                    port = server.start()
+                    dashboard_url = f"http://127.0.0.1:{port}"
+                    logger.info("Diagnostics dashboard listening at %s", dashboard_url)
+                    try:
+                        if not webbrowser.open(dashboard_url):
+                            logger.warning("Unable to open diagnostics dashboard in a browser")
+                    except Exception as exc:
+                        logger.warning("Unable to open diagnostics dashboard: %s", exc)
+                except Exception as exc:
+                    logger.warning("Unable to start diagnostics dashboard: %s", exc)
+                    if server is not None:
+                        try:
+                            server.close()
+                        except Exception:
+                            pass
+                    server = None
+            return self._launch_loop()
+        finally:
+            try:
+                session.finish()
+            except Exception:
+                logger.exception("Unable to finish diagnostic event session")
+            if server is not None:
+                try:
+                    server.flush(timeout=0.3)
+                except Exception:
+                    pass
+                try:
+                    server.close(timeout=0.5)
+                except Exception:
+                    pass
+            if logging_scope is not None:
+                try:
+                    logging_scope.close()
+                except Exception:
+                    logger.exception("Unable to close diagnostic logging handlers")
+            active_call_id.reset(call_token)
+            active_session.reset(session_token)
+
+    def _launch_loop(self):
         self.loop = True
         turn = 0
         while self.loop:
             turn += 1
-            print(f"\n=== TURN {turn} ===")
+            logger.info("Starting turn %s", turn)
             input_list = self.get_input_list()
             response = self.client.responses.create(
                 model="gpt-6-luna",
@@ -81,16 +167,14 @@ The documentation for all currently loaded tools follows below. Use only these t
             )
 
             if response.output_text:
-                print(f"  [TEXT] {response.output_text!r:.160}")
+                logger.info("Model text output: %r", response.output_text[:160])
                 return
             else:
                 fn_calls = [
                     getattr(item, "name", getattr(item, "type", "unknown"))
                     for item in response.output
                 ]
-                print(
-                    f"  [TURN {turn} OUTPUTS] count={len(response.output)} items={fn_calls}"
-                )
+                logger.info("Turn %s outputs count=%s items=%s", turn, len(response.output), fn_calls)
 
                 for item in response.output:
                     try:
@@ -98,13 +182,30 @@ The documentation for all currently loaded tools follows below. Use only these t
                         self.run_tool(
                             item.name, json.loads(item.arguments), item.call_id
                         )
-                    except Exception as e:
-                        print(
-                            f"  [ITEM SKIP/ERR] type={getattr(item, 'type', None)} err={e}"
+                    except Exception as exc:
+                        logger.warning(
+                            "Item skipped or failed type=%s error=%s",
+                            getattr(item, "type", None),
+                            exc,
                         )
 
                 if not self.loop:
                     return self.history[-1]
+
+    def _emit_snapshot_safely(self, session, phase, invocation_id, tool_name, error=None):
+        try:
+            session.emit_snapshot(phase, invocation_id, tool_name, self, error=error)
+        except Exception as exc:
+            try:
+                session.emit(
+                    "snapshot_error",
+                    phase=phase,
+                    call_id=invocation_id,
+                    tool_name=tool_name,
+                    error=f"{type(exc).__name__}: {exc}"[:500],
+                )
+            except Exception:
+                logger.warning("Unable to record %s snapshot failure for tool %s", phase, tool_name)
 
     def run_tool(self, tool_name, tool_args, call_id):
         registered_names = {schema["name"] for schema in self.tool_schema}
@@ -113,7 +214,30 @@ The documentation for all currently loaded tools follows below. Use only these t
         method = getattr(self, tool_name)
         if not callable(method):
             raise TypeError(f"Registered tool '{tool_name}' is not callable.")
-        result = method(tool_args)
+
+        session = active_session.get()
+        invocation_id = uuid.uuid4().hex
+        call_token = active_call_id.set(invocation_id)
+        error_message = None
+        try:
+            if session is not None:
+                self._emit_snapshot_safely(session, "before_tool", invocation_id, tool_name)
+            try:
+                result = method(tool_args)
+            except Exception as exc:
+                try:
+                    error_message = f"{type(exc).__name__}: {exc}"[:500]
+                except Exception:
+                    error_message = type(exc).__name__
+                raise
+            finally:
+                if session is not None:
+                    self._emit_snapshot_safely(
+                        session, "after_tool", invocation_id, tool_name, error=error_message
+                    )
+        finally:
+            active_call_id.reset(call_token)
+
         if result:
             self._append_history(
                 {

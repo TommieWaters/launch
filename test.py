@@ -1,3 +1,4 @@
+import logging
 import os
 from dotenv import load_dotenv
 
@@ -18,7 +19,13 @@ role = {
 }
 
 load_dotenv()
-launch = Launch(api_key=os.environ["OPENAI_API_KEY"])
+# This is a host-side diagnostic setting for this interactive reproduction script.
+# The library intentionally doesn't install a console handler itself.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+launch = Launch(api_key=os.environ["OPENAI_API_KEY"], ui=True, logging_file=True)
 
 agent = launch.init_probe(protocol=role)
 agent.add_modules(

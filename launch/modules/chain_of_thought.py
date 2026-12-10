@@ -1,4 +1,9 @@
+import logging
+
 from .module import Module
+
+
+logger = logging.getLogger(__name__)
 
 
 class ChainOfThought(Module):
@@ -34,16 +39,15 @@ class ChainOfThought(Module):
         (
             "Call add_to_chain_of_thoughts(thought) before or after major actions—such as creating "
             "or editing documents, changing state, or taking a new turn—to keep reasoning deliberate "
-            "and traceable across steps. Use it to state what you are deciding or verifying, list key "
-            "assumptions or module/file dependencies, surface edge cases or failure modes before they "
-            "happen, and record the concrete next step or check. Write clean, compact YAML (or concise "
-            "key-value lines) rather than rambling prose, and keep entries focused on real decisions "
-            "and verification rather than empty filler."
+            "and traceable across steps. Use it to state what is being decided or checked, list key "
+            "assumptions/dependencies, surface edge cases or failure modes before they happen, and "
+            "record the concrete next step or check. Write clean, compact YAML (or concise key-value "
+            "lines) rather than rambling prose, and keep entries focused on real decisions or verification."
         )
     ]
 
     def __init__(self):
-        # Copy dict so separate instances don't share mutable state
+        # Copy dict so separate instances don't share mutable state.
         self.state = {"chain_of_thoughts": []}
 
     def add_to_chain_of_thoughts(self, thought):
@@ -52,5 +56,5 @@ class ChainOfThought(Module):
         if len(thoughts) > 100:
             del thoughts[:-100]
         output = f"Chain of thoughts updated: {thought}"
-        print(f"  [THOUGHT #{len(self.state["chain_of_thoughts"])}] {thought}")
+        logger.info("[THOUGHT #%s] %s", len(thoughts), thought)
         return output

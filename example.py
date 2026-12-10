@@ -2,7 +2,14 @@ import os
 from dotenv import load_dotenv
 
 from launch import Launch
-from launch.modules import Documents, ChainOfThought, FileSystem, Chat, Goal_complete
+from launch.modules import (
+    Documents,
+    ChainOfThought,
+    FileSystem,
+    Chat,
+    Goal_complete,
+    Objective,
+)
 
 # this is an example file of what can be done with this library. this is in early stages and only simple examples exist
 
@@ -14,29 +21,57 @@ role2 = {
 }
 
 load_dotenv()
-launch = Launch(api_key=os.environ["OPENAI_API_KEY"])
+launch = Launch(api_key=os.environ["OPENAI_API_KEY"], ui=True, logging_file=True)
 
 agent1 = launch.init_probe(protocol=role1)
-agent1.add_modules([Documents(), ChainOfThought(), Goal_complete()])
+agent1.add_modules(
+    [
+        Documents(),
+        ChainOfThought(),
+        Goal_complete(),
+        FileSystem(),
+        Objective(),
+    ]
+)
 
 agent1.create_objective(
     {
         "name": "name_of_objective",
-        "objective": "Create a particular document in working memory.",
+        "objective": "Create a document called 'test' in working memory.",
     }
 )
 
 agent2 = launch.init_probe(protocol=role2)
-agent2.add_modules([Documents(), ChainOfThought(), Goal_complete()])
+agent2.add_modules(
+    [
+        Documents(),
+        ChainOfThought(),
+        Goal_complete(),
+        FileSystem(),
+        Objective(),
+    ]
+)
 agent2.create_objective(
-    {"name": "revise_document", "objective": "Review and improve the document created by agent1."}
+    {
+        "name": "revise_document",
+        "objective": "Review and improve the document created by agent1.",
+    }
 )
 
+print("launching probe 1")
 agent1.launch()
+print("probe 1 launched")
 
-documentv1 = agent1.get_document("name of document")
-agent2.create_document({"title": "name of document", "content": documentv1})
+print("getting document test")
+documentv1 = agent1.get_document("test")
+print("document test got")
+print("creating document test")
+agent2.create_document({"title": "test", "content": documentv1})
+print("document test made")
+
+
+print("launching probe 2")
 agent2.launch()
 
-documentv2 = agent2.get_document("name of document")
+documentv2 = agent2.get_document("test")
 print(documentv2)

@@ -1,3 +1,4 @@
 openai
 PyYAML
 python-dotenv
+websockets>=15.0

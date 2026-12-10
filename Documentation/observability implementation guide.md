@@ -2,11 +2,11 @@
 
 ## Purpose and scope
 
-This guide translates `Documentation/implementation plan` into an implementation sequence tied to the current repository. It is an implementation specification, not a report that diagnostics already exist. The feature plan remains authoritative for the v1 event formats and dashboard behavior; this guide calls out places where the present code imposes additional integration work or where the plan needs an explicit engineering choice.
+This guide translates `Documentation/implementation plan` into an implementation sequence tied to the repository. It is the v1 implementation specification, and the Phase 0 decisions remain authoritative for event formats, dashboard behavior, and integration choices. The guide was drafted before coding: sections labeled as the pre-implementation state and proposed work describe that baseline. The implementation now resides in the source paths listed below; see `README.md` for the current user-facing behavior.
 
-All repository paths below are relative to `launch0.01/`. Only documentation is being authored in this task; implementation must change source/configuration files later, in a separate coding task.
+All repository paths below are relative to `launch0.01/`.
 
-## Verified current state
+## Pre-implementation verified state (historical)
 
 | Area | Verified behavior | Implementation consequence |
 | --- | --- | --- |
@@ -29,9 +29,9 @@ Keep the existing positional `api_key` argument and add keyword-only-compatible 
 
 The plan specifies flags on the primary orchestrator/framework constructor. It also permits flags on a run entry point depending on repository structure. This repository has a distinct `Launch` factory and `Probe.launch()` runner; document one canonical configuration source to avoid ambiguous precedence. Recommended v1: flags on `Launch`, copied onto each constructed `Probe`; no per-run override initially.
 
-### Responsibilities and proposed file map
+### Responsibilities and implementation file map
 
-These are proposed new files and edits, not existing paths. The `launch/diagnostics/` package does not exist yet; create it with an `__init__.py` if the implementation chooses package imports.
+The table records the planned ownership boundaries. The diagnostics package and listed files are now present in the implementation; retain these responsibilities when extending the feature.
 
 | File | Proposed responsibility |
 | --- | --- |

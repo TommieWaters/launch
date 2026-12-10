@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from .module import Module
+
+
+logger = logging.getLogger(__name__)
 
 
 class FileSystem(Module):
@@ -98,10 +102,7 @@ class FileSystem(Module):
         self._log(f"  [FS INIT] root_dir={self.root_dir}")
 
     def _log(self, message: str) -> None:
-        try:
-            print(message)
-        except Exception:
-            pass
+        logger.info("%s", message)
 
     def _is_hidden(self, name: str) -> bool:
         return name.startswith(".") and name not in {".", ".."}

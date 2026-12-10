@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch diagnostics</title>
+<style>
+:root { color-scheme: dark; font: 15px/1.45 system-ui, sans-serif; background: #10151d; color: #e7edf5; }
+body { margin: 0 auto; max-width: 1100px; padding: 1rem; }
+header { position: sticky; top: 0; background: #10151d; padding: .8rem 0; border-bottom: 1px solid #344052; z-index: 1; }
+h1 { font-size: 1.25rem; margin: 0 0 .35rem; }
+#status { color: #9db1c9; }
+.controls { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-top: .5rem; }
+select, button { background: #202a38; color: inherit; border: 1px solid #526174; padding: .35rem; }
+article { border: 1px solid #344052; background: #171e29; margin: .7rem 0; padding: .7rem; border-radius: 6px; overflow-wrap: anywhere; }
+.meta { color: #9db1c9; font: .82rem ui-monospace, monospace; }
+.badge { display: inline-block; border-radius: 4px; padding: .1rem .4rem; background: #344052; margin-right: .45rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #0d1219; padding: .6rem; max-height: 28rem; overflow: auto; }
+#events { padding-bottom: 2rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>Launch run diagnostics</h1>
+<div id="status">Connecting to the local diagnostic server…</div>
+<div class="controls">
+<label>Type <select id="typeFilter"><option value="">All events</option><option>log</option><option>before_tool</option><option>after_tool</option><option>snapshot_error</option><option>run_finished</option></select></label>
+<label>Minimum log level <select id="levelFilter"><option value="">All levels</option><option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option><option>CRITICAL</option></select></label>
+<label><input id="follow" type="checkbox" checked> Auto-scroll</label>
+<button id="clearView" type="button">Clear view</button>
+</div>
+</header>
+<main id="events" aria-live="polite"></main>
+<script>
+(() => {
+  const status = document.getElementById('status');
+  const list = document.getElementById('events');
+  const typeFilter = document.getElementById('typeFilter');
+  const levelFilter = document.getElementById('levelFilter');
+  const follow = document.getElementById('follow');
+  const events = [];
+  let runFinished = false;
+  const levels = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = String(text);
+    if (className) node.className = className;
+    return node;
+  }
+  function render() {
+    const wasAtBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 40;
+    list.replaceChildren();
+    const minimum = levels.indexOf(levelFilter.value);
+    for (const event of events) {
+      if (typeFilter.value && event.type !== typeFilter.value) continue;
+      if (event.type === 'log' && minimum >= 0 && levels.indexOf(event.level) < minimum) continue;
+      const card = element('article');
+      const heading = element('div');
+      heading.append(element('span', event.type, 'badge'));
+      heading.append(element('span', `#${event.seq} · ${event.timestamp || ''}`, 'meta'));
+      if (event.level) heading.append(element('span', ` · ${event.level}`, 'badge'));
+      if (event.tool_name) heading.append(element('span', ` ${event.tool_name}`, 'badge'));
+      card.append(heading);
+      if (event.logger) card.append(element('div', event.logger, 'meta'));
+      if (event.message) card.append(element('div', event.message));
+      if (event.error) card.append(element('div', event.error, 'meta'));
+      if (event.state !== undefined) {
+        const details = document.createElement('details');
+        details.append(element('summary', 'State snapshot'));
+        details.append(element('pre', JSON.stringify(event.state, null, 2)));
+        card.append(details);
+      }
+      list.append(card);
+    }
+    if (follow.checked && wasAtBottom) window.scrollTo(0, document.body.scrollHeight);
+  }
+  typeFilter.addEventListener('change', render);
+  levelFilter.addEventListener('change', render);
+  document.getElementById('clearView').addEventListener('click', () => { events.splice(0); render(); });
+  const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const socket = new WebSocket(`${wsProtocol}//${location.host}/ws`);
+  socket.addEventListener('open', () => { status.textContent = 'Connected · loopback-only live/replay stream'; });
+  socket.addEventListener('close', () => {
+    if (!runFinished) status.textContent = 'Connection closed';
+  });
+  socket.addEventListener('error', () => { status.textContent = 'Could not connect to the local diagnostic server'; });
+  socket.addEventListener('message', message => {
+    try {
+      const event = JSON.parse(message.data);
+      if (event.type === 'run_finished') {
+        runFinished = true;
+        status.textContent = `Run ${event.run_id} finished`;
+      }
+      else if (event.run_id) status.textContent = `Run ${event.run_id} · sequence ${event.seq}`;
+      events.push(event);
+      render();
+    } catch (_) { status.textContent = 'Received an invalid diagnostic event'; }
+  });
+})();
+</script>
+</body>
+</html>
