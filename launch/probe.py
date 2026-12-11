@@ -44,10 +44,35 @@ The documentation for all currently loaded tools follows below. Use only these t
         self.loop = True
         self.history_limit = 100
 
+    @staticmethod
+    def _history_item_value(item, key):
+        if isinstance(item, dict):
+            return item.get(key)
+        return getattr(item, key, None)
+
     def _append_history(self, item):
         self.history.append(item)
-        if len(self.history) > self.history_limit:
-            del self.history[:-self.history_limit]
+        while len(self.history) > self.history_limit:
+            oldest = self.history.pop(0)
+            item_type = self._history_item_value(oldest, "type")
+            if item_type not in {"function_call", "function_call_output"}:
+                continue
+
+            call_id = self._history_item_value(oldest, "call_id")
+            if call_id is None:
+                continue
+            paired_type = (
+                "function_call_output"
+                if item_type == "function_call"
+                else "function_call"
+            )
+            for index, candidate in enumerate(self.history):
+                if (
+                    self._history_item_value(candidate, "type") == paired_type
+                    and self._history_item_value(candidate, "call_id") == call_id
+                ):
+                    del self.history[index]
+                    break
 
     def add_modules(self, modules):
         for x in modules:
@@ -167,30 +192,33 @@ The documentation for all currently loaded tools follows below. Use only these t
             )
 
             if response.output_text:
-                logger.info("Model text output: %r", response.output_text[:160])
-                return
-            else:
-                fn_calls = [
-                    getattr(item, "name", getattr(item, "type", "unknown"))
-                    for item in response.output
-                ]
-                logger.info("Turn %s outputs count=%s items=%s", turn, len(response.output), fn_calls)
+                logger.warning("Model returned unexpected plain text: %r", response.output_text[:160])
+                return (
+                    "The AI did not follow instructions: it returned plain text instead "
+                    "of invoking a tool."
+                )
 
-                for item in response.output:
-                    try:
-                        self._append_history(item)
-                        self.run_tool(
-                            item.name, json.loads(item.arguments), item.call_id
-                        )
-                    except Exception as exc:
-                        logger.warning(
-                            "Item skipped or failed type=%s error=%s",
-                            getattr(item, "type", None),
-                            exc,
-                        )
+            fn_calls = [
+                getattr(item, "name", getattr(item, "type", "unknown"))
+                for item in response.output
+            ]
+            logger.info("Turn %s outputs count=%s items=%s", turn, len(response.output), fn_calls)
 
-                if not self.loop:
-                    return self.history[-1]
+            for item in response.output:
+                if getattr(item, "type", None) != "function_call":
+                    logger.warning(
+                        "Skipping non-function response item type=%s",
+                        getattr(item, "type", None),
+                    )
+                    continue
+
+                self._append_history(item)
+                self.run_tool(
+                    item.name, json.loads(item.arguments), item.call_id
+                )
+
+            if not self.loop:
+                return self.history[-1]
 
     def _emit_snapshot_safely(self, session, phase, invocation_id, tool_name, error=None):
         try:
@@ -238,11 +266,18 @@ The documentation for all currently loaded tools follows below. Use only these t
         finally:
             active_call_id.reset(call_token)
 
-        if result:
-            self._append_history(
-                {
-                    "type": "function_call_output",
-                    "call_id": call_id,
-                    "output": yaml.safe_dump(result),
-                }
+        if not result:
+            if tool_name == "goal_complete" and not self.loop:
+                return
+            raise ValueError(
+                f"Tool '{tool_name}' must return a truthy result unless it is "
+                "the terminating goal_complete tool."
             )
+
+        self._append_history(
+            {
+                "type": "function_call_output",
+                "call_id": call_id,
+                "output": yaml.safe_dump(result),
+            }
+        )

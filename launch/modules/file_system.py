@@ -225,6 +225,18 @@ class FileSystem(Module):
                     connector = "└── " if is_last else "├── "
                     next_prefix = prefix + ("    " if is_last else "│   ")
 
+                    # Symlinks are visible as entries but are never followed,
+                    # including links whose targets remain inside the workspace.
+                    try:
+                        is_symlink = entry.is_symlink()
+                    except OSError:
+                        is_symlink = False
+
+                    if is_symlink:
+                        file_count += 1
+                        lines.append(f"{prefix}{connector}{entry.name}")
+                        continue
+
                     is_dir = False
                     try:
                         is_dir = entry.is_dir()
