@@ -1,4 +1,9 @@
+import logging
+
 from .module import Module
+
+
+logger = logging.getLogger(__name__)
 
 
 class Chat(Module):
@@ -44,4 +49,14 @@ class Chat(Module):
 
     def chat(self, tool_args):
         prompt = tool_args.get("chat")
-        return input(prompt)
+        logger.info("Chat interaction started | operation=chat, outcome=started")
+        try:
+            reply = input(prompt)
+        except Exception as exc:
+            logger.error(
+                "Chat interaction failed | operation=chat, outcome=error, error_type=%s",
+                type(exc).__name__,
+            )
+            raise
+        logger.info("Chat interaction completed | operation=chat, outcome=success")
+        return reply

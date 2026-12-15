@@ -1,4 +1,9 @@
+import logging
+
 from .module import Module
+
+
+logger = logging.getLogger(__name__)
 
 
 class Goal_complete(Module):
@@ -35,4 +40,5 @@ class Goal_complete(Module):
 
     def goal_complete(self, tool_args):
         self.terminate()
+        logger.info("Goal completion requested | outcome=success")
         return

@@ -70,7 +70,10 @@ class Documents(Module):
         lines = len(content.splitlines())
         chars = len(content)
         output = f"  [CREATE] '{title}' ({lines} lines, {chars} chars)"
-        logger.info("%s", output)
+        logger.info(
+            "Document created | operation=create, outcome=success, line_count=%d, char_count=%d",
+            lines, chars,
+        )
         return output
 
     def edit_document(self, tool_args):
@@ -79,7 +82,9 @@ class Documents(Module):
         replace = tool_args.get("replace")
 
         if title not in self.state["working_memory"]:
-            logger.info("  [EDIT MISS] '%s' not found in working memory.", title)
+            logger.warning(
+                "Document edit skipped | operation=edit, outcome=not_found"
+            )
             available = ", ".join(self.state["working_memory"].keys()) or "<none>"
             return (
                 f"Edit failed: document '{title}' does not exist in working_memory. "
@@ -87,18 +92,19 @@ class Documents(Module):
             )
 
         if not isinstance(search, str) or search == "" or replace is None:
+            logger.warning(
+                "Document edit skipped | operation=edit, outcome=invalid_input"
+            )
             return "Edit failed: 'search' must be a non-empty string and 'replace' must be provided."
 
         content = self.state["working_memory"][title]
         match_count = content.count(search)
 
         if match_count == 0:
-            search_lines = len(search.splitlines())
             logger.info(
-                "  [EDIT MISS] '%s' | matched=False | search=%sL/%sC -> replace=%sL/%sC",
-                title, search_lines, len(search), len(replace.splitlines()), len(replace),
+                "Document edit skipped | operation=edit, outcome=no_match, search_char_count=%d, replace_char_count=%d",
+                len(search), len(replace) if isinstance(replace, str) else 0,
             )
-            logger.info("    search_preview=%r", search[:90])
             return (
                 f"Edit failed: no exact match for 'search' ({len(search)} chars) was found in "
                 f"document '{title}'. No changes were made. Copy the exact text verbatim "
@@ -115,13 +121,9 @@ class Documents(Module):
         delta_chars = len(updated_content) - len(content)
 
         logger.info(
-            "  [EDIT] '%s' | matched=%s (matches=%s, replaced=1) | search=%sL/%sC -> "
-            "replace=%sL/%sC | delta=%+d chars | total=%sL/%sC",
-            title, matched, match_count, search_lines, len(search), replace_lines,
-            len(replace), delta_chars, len(updated_content.splitlines()), len(updated_content),
+            "Document edited | operation=edit, outcome=success, match_count=%d, replaced_count=1, search_char_count=%d, replace_char_count=%d, delta_char_count=%d, total_char_count=%d",
+            match_count, len(search), len(replace), delta_chars, len(updated_content),
         )
-        logger.info("    search_preview=%r", search[:90])
-        logger.info("    replace_preview=%r", replace[:90])
 
         if match_count > 1:
             return (

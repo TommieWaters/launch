@@ -1,0 +1,41 @@
+2026-12-14 19:02:51.432 | INFO     | launch.probe | Diagnostics dashboard started | outcome=success, port=36523
+2026-12-14 19:02:51.654 | INFO     | launch.probe | Turn started | turn=1
+2026-12-14 19:02:51.656 | INFO     | launch.probe | Model request started | turn=1
+2026-12-14 19:02:54.600 | INFO     | launch.probe | Model request completed | turn=1, outcome=success, duration_ms=2943
+2026-12-14 19:02:54.600 | INFO     | launch.probe | Turn outputs summarized | turn=1, output_count=1
+2026-12-14 19:02:54.600 | INFO     | launch.probe | Tool dispatch started | operation=dispatch, outcome=started
+2026-12-14 19:02:54.603 | INFO     | launch.modules.document | Document created | operation=create, outcome=success, line_count=3, char_count=192
+2026-12-14 19:02:54.605 | INFO     | launch.probe | Tool dispatch completed | operation=dispatch, outcome=success
+2026-12-14 19:02:54.605 | INFO     | launch.probe | Turn started | turn=2
+2026-12-14 19:02:54.607 | INFO     | launch.probe | Model request started | turn=2
+2026-12-14 19:02:58.298 | INFO     | launch.probe | Model request completed | turn=2, outcome=success, duration_ms=3691
+2026-12-14 19:02:58.299 | INFO     | launch.probe | Turn outputs summarized | turn=2, output_count=1
+2026-12-14 19:02:58.299 | INFO     | launch.probe | Tool dispatch started | operation=dispatch, outcome=started
+2026-12-14 19:02:58.301 | INFO     | launch.modules.document | Document edited | operation=edit, outcome=success, match_count=1, replaced_count=1, search_char_count=165, replace_char_count=235, delta_char_count=70, total_char_count=262
+2026-12-14 19:02:58.303 | INFO     | launch.probe | Tool dispatch completed | operation=dispatch, outcome=success
+2026-12-14 19:02:58.303 | INFO     | launch.probe | Turn started | turn=3
+2026-12-14 19:02:58.305 | INFO     | launch.probe | Model request started | turn=3
+2026-12-14 19:03:06.623 | INFO     | launch.probe | Model request completed | turn=3, outcome=success, duration_ms=8317
+2026-12-14 19:03:06.624 | INFO     | launch.probe | Turn outputs summarized | turn=3, output_count=1
+2026-12-14 19:03:06.624 | INFO     | launch.probe | Tool dispatch started | operation=dispatch, outcome=started
+2026-12-14 19:03:06.626 | INFO     | launch.modules.chain_of_thought | Thought appended | outcome=success, entry_count=1, entry_limit=100
+2026-12-14 19:03:06.629 | INFO     | launch.probe | Tool dispatch completed | operation=dispatch, outcome=success
+2026-12-14 19:03:06.629 | INFO     | launch.probe | Turn started | turn=4
+2026-12-14 19:03:06.631 | INFO     | launch.probe | Model request started | turn=4
+2026-12-14 19:03:08.873 | INFO     | launch.probe | Model request completed | turn=4, outcome=success, duration_ms=2241
+2026-12-14 19:03:08.873 | INFO     | launch.probe | Turn outputs summarized | turn=4, output_count=1
+2026-12-14 19:03:08.873 | INFO     | launch.probe | Tool dispatch started | operation=dispatch, outcome=started
+2026-12-14 19:03:08.877 | DEBUG    | launch.modules.file_system | Workspace listing started | operation=list
+2026-12-14 19:03:08.877 | INFO     | launch.modules.file_system | Workspace listed | operation=list, outcome=success, directory_count=0, file_count=0
+2026-12-14 19:03:08.880 | INFO     | launch.probe | Tool dispatch completed | operation=dispatch, outcome=success
+2026-12-14 19:03:08.880 | INFO     | launch.probe | Turn started | turn=5
+2026-12-14 19:03:08.882 | INFO     | launch.probe | Model request started | turn=5
+2026-12-14 19:03:12.739 | INFO     | launch.probe | Model request completed | turn=5, outcome=success, duration_ms=3857
+2026-12-14 19:03:12.739 | INFO     | launch.probe | Turn outputs summarized | turn=5, output_count=2
+2026-12-14 19:03:12.739 | WARNING  | launch.probe | Response item skipped | outcome=unsupported_type, item_type=ResponseReasoningItem
+2026-12-14 19:03:12.740 | INFO     | launch.probe | Tool dispatch started | operation=dispatch, outcome=started
+2026-12-14 19:03:12.747 | INFO     | launch.modules.chain_of_thought | Thought appended | outcome=success, entry_count=2, entry_limit=100
+2026-12-14 19:03:12.754 | INFO     | launch.probe | Tool dispatch completed | operation=dispatch, outcome=success
+2026-12-14 19:03:12.754 | INFO     | launch.probe | Turn started | turn=6
+2026-12-14 19:03:12.760 | INFO     | launch.probe | Model request started | turn=6
+2026-12-14 19:03:13.233 | ERROR    | launch.probe | Model request failed | turn=6, outcome=error, duration_ms=472, error_type=BadRequestError

@@ -62,16 +62,37 @@ class Objective(Module):
         raise TypeError(f"Expected a dict or YAML string, got {type(value).__name__}")
 
     def create_objective(self, tool_args):
-        name = tool_args.get("name")
-        objective = tool_args.get("objective")
-        self.state["objectives"][name] = self._parse_dict_or_yaml(objective)
-        logger.info("[CREATE OBJECTIVE] %s %s", name, objective)
+        try:
+            name = tool_args.get("name")
+            objective = tool_args.get("objective")
+            parsed_objective = self._parse_dict_or_yaml(objective)
+            self.state["objectives"][name] = parsed_objective
+        except Exception as exc:
+            logger.error(
+                "Objective creation failed | operation=create, outcome=error, error_type=%s",
+                type(exc).__name__,
+            )
+            raise
+        logger.info(
+            "Objective created | operation=create, outcome=success, value_type=%s",
+            type(parsed_objective).__name__,
+        )
         return "[CREATE OBJECTIVE]"
 
     def edit_objective(self, tool_args):
-        name = tool_args.get("name")
-        property = tool_args.get("property")
-        value = tool_args.get("value")
-        self.state["objectives"][name][property] = value
-        logger.info("[EDIT OBJECTIVE] %s %s %s", name, property, value)
+        try:
+            name = tool_args.get("name")
+            property = tool_args.get("property")
+            value = tool_args.get("value")
+            self.state["objectives"][name][property] = value
+        except Exception as exc:
+            logger.error(
+                "Objective edit failed | operation=edit, outcome=error, error_type=%s",
+                type(exc).__name__,
+            )
+            raise
+        logger.info(
+            "Objective edited | operation=edit, outcome=success, value_type=%s",
+            type(value).__name__,
+        )
         return "[EDIT OBJECTIVE]"

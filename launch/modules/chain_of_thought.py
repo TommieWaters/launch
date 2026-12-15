@@ -56,5 +56,8 @@ class ChainOfThought(Module):
         if len(thoughts) > 100:
             del thoughts[:-100]
         output = f"Chain of thoughts updated: {thought}"
-        logger.info("[THOUGHT #%s] %s", len(thoughts), thought)
+        logger.info(
+            "Thought appended | outcome=success, entry_count=%d, entry_limit=%d",
+            len(thoughts), 100,
+        )
         return output

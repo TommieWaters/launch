@@ -1,0 +1,12 @@
+2026-12-14 19:09:06.543 | INFO     | launch.probe | Diagnostics dashboard started | outcome=success, port=34717
+2026-12-14 19:09:06.681 | INFO     | launch.probe | Turn started | turn=1
+2026-12-14 19:09:06.685 | INFO     | launch.probe | Model request started | turn=1
+2026-12-14 19:09:09.580 | INFO     | launch.probe | Model request completed | turn=1, outcome=success, duration_ms=2895
+2026-12-14 19:09:09.580 | INFO     | launch.probe | Turn outputs summarized | turn=1, output_count=2
+2026-12-14 19:09:09.580 | WARNING  | launch.probe | Response item skipped | outcome=unsupported_type, item_type=ResponseReasoningItem
+2026-12-14 19:09:09.580 | INFO     | launch.probe | Tool dispatch started | operation=dispatch, outcome=started
+2026-12-14 19:09:09.583 | INFO     | launch.modules.document | Document created | operation=create, outcome=success, line_count=3, char_count=196
+2026-12-14 19:09:09.585 | INFO     | launch.probe | Tool dispatch completed | operation=dispatch, outcome=success
+2026-12-14 19:09:09.585 | INFO     | launch.probe | Turn started | turn=2
+2026-12-14 19:09:09.587 | INFO     | launch.probe | Model request started | turn=2
+2026-12-14 19:09:10.035 | ERROR    | launch.probe | Model request failed | turn=2, outcome=error, duration_ms=447, error_type=BadRequestError

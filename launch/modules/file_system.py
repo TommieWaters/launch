@@ -99,10 +99,7 @@ class FileSystem(Module):
     def __init__(self, root_dir: str | os.PathLike[str] | None = None) -> None:
         target_root = root_dir if root_dir is not None else self.root_dir
         self.root_dir = str(Path(target_root).resolve())
-        self._log(f"  [FS INIT] root_dir={self.root_dir}")
-
-    def _log(self, message: str) -> None:
-        logger.info("%s", message)
+        logger.info("Workspace initialized | outcome=success")
 
     def _is_hidden(self, name: str) -> bool:
         return name.startswith(".") and name not in {".", ".."}
@@ -135,46 +132,61 @@ class FileSystem(Module):
         return root, target
 
     def write_file(self, tool_args: dict[str, Any] | None = None) -> str:
-        rel_path = (tool_args or {}).get("path")
-        root, target = self._resolve_workspace_path(rel_path)
-        if target == root:
-            raise ValueError("A file path inside the workspace is required.")
+        try:
+            rel_path = (tool_args or {}).get("path")
+            root, target = self._resolve_workspace_path(rel_path)
+            if target == root:
+                raise ValueError("A file path inside the workspace is required.")
 
-        rel_display = str(target.relative_to(root))
-        working_memory = self.state.get("working_memory", {})
-        raw_content = working_memory[rel_display]
-        if not isinstance(raw_content, str) or not raw_content:
-            raise ValueError(
-                f"Working-memory document '{rel_display}' is empty or invalid."
+            rel_display = str(target.relative_to(root))
+            working_memory = self.state.get("working_memory", {})
+            raw_content = working_memory[rel_display]
+            if not isinstance(raw_content, str) or not raw_content:
+                raise ValueError(
+                    f"Working-memory document '{rel_display}' is empty or invalid."
+                )
+
+            lines = raw_content.splitlines(keepends=True)
+            first_line = lines[0].rstrip("\r\n")
+            _, header_target = self._resolve_workspace_path(first_line)
+            if header_target != target:
+                raise ValueError(
+                    f"Document '{rel_display}' has path header '{first_line}', which does not match the requested path."
+                )
+
+            body = "".join(lines[1:])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(body, encoding="utf-8")
+            result = f"Wrote workspace file: {rel_display}."
+        except Exception as exc:
+            logger.error(
+                "Workspace file write failed | operation=write, outcome=error, error_type=%s",
+                type(exc).__name__,
             )
+            raise
 
-        lines = raw_content.splitlines(keepends=True)
-        first_line = lines[0].rstrip("\r\n")
-        _, header_target = self._resolve_workspace_path(first_line)
-        if header_target != target:
-            raise ValueError(
-                f"Document '{rel_display}' has path header '{first_line}', which does not match the requested path."
-            )
-
-        body = "".join(lines[1:])
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(body, encoding="utf-8")
-        result = f"Wrote workspace file: {rel_display}."
-        self._log(f"  [WRITE] '{rel_display}' ({len(body)} chars)")
+        logger.info(
+            "Workspace file written | operation=write, outcome=success, char_count=%d",
+            len(body),
+        )
         return result
 
     def read_file(self, tool_args: dict[str, Any] | None = None) -> str:
         rel_path = (tool_args or {}).get("path")
-        self._log(f"  [READ START] path='{rel_path}'")
+        logger.debug("Workspace file read started | operation=read")
 
         try:
             root, target = self._resolve_workspace_path(rel_path)
             if not target.exists():
-                self._log(f"  [READ MISS] '{rel_path}' not found.")
+                logger.warning(
+                    "Workspace file read skipped | operation=read, outcome=not_found"
+                )
                 return f"Read failed: file '{rel_path}' does not exist in workspace."
             if target.is_dir():
                 msg = f"Read failed: '{rel_path}' is a directory, not a file."
-                self._log(f"  [READ ERR] {msg}")
+                logger.warning(
+                    "Workspace file read skipped | operation=read, outcome=not_file"
+                )
                 return msg
 
             content = target.read_text(encoding="utf-8")
@@ -182,22 +194,30 @@ class FileSystem(Module):
             doc_content = f"{rel_display}\n{content}"
             self.create_document({"title": rel_display, "content": doc_content})
         except Exception as exc:
-            self._log(f"  [READ ERR] {rel_path}: {exc}")
+            logger.warning(
+                "Workspace file read failed | operation=read, outcome=error, error_type=%s",
+                type(exc).__name__,
+            )
             return f"Read failed: {exc}"
 
         result = f"Loaded '{rel_display}' into working memory document '{rel_display}'."
-        self._log(f"  [READ DONE] {result}")
+        logger.info(
+            "Workspace file read | operation=read, outcome=success, char_count=%d",
+            len(content),
+        )
         return result
 
     def list_files(self, tool_args: dict[str, Any] | None = None) -> str:
         configured_root = getattr(self, "root_dir", FileSystem.root_dir)
-        self._log(f"  [LIST START] root_dir='{configured_root}'")
+        logger.debug("Workspace listing started | operation=list")
 
         try:
             _, target = self._resolve_workspace_path(".")
             if not target.exists() or not target.is_dir():
                 result = "Workspace directory is empty."
-                self._log(f"  [LIST DONE] {result}")
+                logger.info(
+                    "Workspace listed | operation=list, outcome=success, directory_count=0, file_count=0"
+                )
                 return result
 
             dir_count = 0
@@ -256,7 +276,9 @@ class FileSystem(Module):
 
             if dir_count == 0 and file_count == 0:
                 result = "Workspace directory is empty."
-                self._log(f"  [LIST DONE] {result}")
+                logger.info(
+                    "Workspace listed | operation=list, outcome=success, directory_count=0, file_count=0"
+                )
                 return result
 
             dir_word = "directory" if dir_count == 1 else "directories"
@@ -264,10 +286,14 @@ class FileSystem(Module):
             lines.append(f"\n{dir_count} {dir_word}, {file_count} {file_word}")
 
             result = "\n".join(lines)
-            self._log(
-                f"  [LIST DONE] ({dir_count} {dir_word}, {file_count} {file_word})\n{result}"
+            logger.info(
+                "Workspace listed | operation=list, outcome=success, directory_count=%d, file_count=%d",
+                dir_count, file_count,
             )
             return result
         except Exception as exc:
-            self._log(f"  [LIST ERR] {exc}")
+            logger.warning(
+                "Workspace listing failed | operation=list, outcome=error, error_type=%s",
+                type(exc).__name__,
+            )
             return f"List failed: {exc}"

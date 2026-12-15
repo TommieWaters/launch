@@ -47,16 +47,26 @@ class Module:
                 collisions.append(f"callable names={sorted(duplicate_methods)}")
             if duplicate_schemas:
                 collisions.append(f"tool schema names={sorted(duplicate_schemas)}")
+            logger.warning(
+                "Module attachment rejected | state_collision_count=%d, method_collision_count=%d, schema_collision_count=%d",
+                len(duplicate_state), len(duplicate_methods), len(duplicate_schemas),
+            )
             raise ValueError("Module attachment collision: " + "; ".join(collisions))
 
         # Validation above is deliberately complete before any agent mutation.
         for attribute_name, attribute_value in self.state.items():
-            logger.info("Adding attribute '%s' to agent with value: %s", attribute_name, attribute_value)
+            logger.debug(
+                "Module state registered | operation=register, value_type=%s",
+                type(attribute_value).__name__,
+            )
             agent.state[attribute_name] = attribute_value
 
         for name, value in methods.items():
-            logger.info("Registering module method %s", name)
             setattr(agent, name, types.MethodType(value, agent))
 
         agent.tool_schema.extend(copy.deepcopy(self.tool_schema))
         agent.system_prompt.extend(copy.deepcopy(self.system_prompt))
+        logger.info(
+            "Module attached | state_count=%d, method_count=%d, tool_count=%d",
+            len(self.state), len(methods), len(self.tool_schema),
+        )
