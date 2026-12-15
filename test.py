@@ -10,6 +10,7 @@ from launch.modules import (
     Chat,
     Goal_complete,
     Objective,
+    CommandLineModule,
 )
 
 # this is an example file of what can be done with this library. this is in early stages and only simple examples exist
@@ -29,7 +30,15 @@ launch = Launch(api_key=os.environ["OPENAI_API_KEY"], ui=True, logging_file=True
 
 agent = launch.init_probe(protocol=role)
 agent.add_modules(
-    [Documents(), ChainOfThought(), Goal_complete(), FileSystem(), Chat(), Objective()]
+    [
+        Documents(),
+        CommandLineModule(),
+        ChainOfThought(),
+        Goal_complete(),
+        FileSystem(),
+        Chat(),
+        Objective(),
+    ]
 )
 
 agent.create_objective(
@@ -45,7 +54,8 @@ agent.create_objective(
             "step7": "chat with the user",
             "step8": "create an objective for yourself",
             "step9": "complete the objective",
-            "step10": "run Goal_complete",
+            "step10": "use the command line tool",
+            "step11": "run Goal_complete",
         },
     }
 )

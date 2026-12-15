@@ -1,5 +1,0 @@
-# Execution Test Document
-
-This document was created to verify the working-memory create and edit workflow.
-
-Status: edited successfully in working memory.

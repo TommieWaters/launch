@@ -9,7 +9,7 @@ Launch is a small Python package for composing a `Probe` from `Module` instances
 - `launch/launch.py` — `Launch(api_key, ui=False, logging_file=False)` and `init_probe(protocol)`.
 - `launch/probe.py` — probe assembly, request/history handling, termination, diagnostics lifecycle, and registered-tool dispatch.
 - `launch/diagnostics/` — run-scoped event sessions, logging handlers, loopback dashboard server, and static dashboard page.
-- `launch/modules/` — `Documents`, `ChainOfThought`, `FileSystem`, `Chat`, `Objective`, and `Goal_complete`, plus the `Module` base class.
+- `launch/modules/` — `Documents`, `ChainOfThought`, `FileSystem`, `CommandLineModule`, `Chat`, `Objective`, and `Goal_complete`, plus the `Module` base class.
 - `main.py`, `example.py`, and `test.py` — host-side scripts using the `Launch`/`Probe` API. `test.py` is an interactive task script, not an assertion-based test suite.
 - `requirements.txt` — OpenAI, PyYAML, python-dotenv, and WebSocket server dependencies.
 - `Documentation/` — repository documentation.
@@ -27,9 +27,22 @@ Runtime dispatch accepts only names present in registered tool schemas and check
 - `Documents`: `create_document(tool_args)` and `edit_document(tool_args)` manage `state["working_memory"]`; `get_document(name)` is a helper available to host scripts. Edits replace the first exact occurrence of a non-empty search string.
 - `ChainOfThought`: `add_to_chain_of_thoughts(thought)` appends a note, keeping the newest 100 entries.
 - `FileSystem`: `list_files`, `read_file(path)`, and `write_file(path)` operate under `./workspace` by default. Paths must be relative and resolve within the workspace. Reads key working-memory documents by relative path and put that path on the first line. Writes save the matching workspace document, strip its path header, and may overwrite an existing workspace file. Recursive listing displays symlink entries but never follows or recurses into them, regardless of whether their targets are inside or outside the workspace.
+- `CommandLineModule`: explicitly attach with `probe.add_modules([CommandLineModule(...)])` to register the `run_command` tool. Its constructor accepts `workspace_root=None` (default `./workspace`), a finite timeout from greater than zero through 60 seconds (default 30), and an optional `popen_factory` test seam. Each call parses one command into argv and launches it with `shell=False`, fixed workspace cwd, stdin disabled, a minimal environment (`PATH=os.defpath`, `LANG=C`, `LC_ALL=C`, and on Windows the required `SystemRoot` when present), bounded runtime/output, and at most 100 command/result history pairs in shared state. It screens shell syntax, selected destructive/privilege/network/daemon commands, and detectable paths escaping the resolved workspace. This screening is not an OS sandbox: an allowed executable or project script can still execute code and access resources available to the host identity. Use least privilege and an external OS/container sandbox when hard isolation is required. Command text and captured results are stored in probe state and may appear in opt-in diagnostic snapshots; treat both state and diagnostic artifacts as sensitive. Basic offline command-module checks should use temporary workspace roots and avoid OpenAI credentials or real network access.
 - `Chat`: `chat(tool_args)` calls `input()` and is intended for interactive terminal use.
 - `Objective`: `create_objective(tool_args)` and `edit_objective(tool_args)` manage objective state; malformed shapes or unknown edit targets are not additionally validated.
 - `Goal_complete`: `goal_complete(tool_args)` terminates the probe.
+
+## Command-line module example
+
+Command execution is opt-in; existing probes do not receive this tool unless the host attaches the module:
+
+```python
+from launch.modules import CommandLineModule
+
+probe.add_modules([CommandLineModule(workspace_root="./workspace", timeout=30)])
+```
+
+`run_command` accepts one executable and ordinary arguments, not a shell script. It rejects shell operators and selected risky command forms, fixes the child working directory to the resolved workspace, disables interactive stdin, and bounds runtime and captured output. Static command/path screening does not sandbox an allowed executable or its descendants. Use an ordinary least-privilege account and an external OS/container sandbox if hard isolation is required. Command arguments and output are retained in probe state and may appear in opt-in diagnostic snapshots; treat these artifacts as sensitive.
 
 ## Setup and execution notes
 
