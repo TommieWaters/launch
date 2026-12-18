@@ -4,6 +4,26 @@
 
 Launch is a small Python package for composing a `Probe` from `Module` instances. A probe stores its protocol, tool schemas, system-prompt fragments, shared state, and conversation history. `Probe.launch()` sends requests to the OpenAI Responses API and dispatches returned function calls to methods installed by its modules.
 
+## Quick start
+
+From the repository root, install the dependencies with `python -m pip install -r requirements.txt` and set `OPENAI_API_KEY` in the environment. The project has no package-install metadata, so run scripts from the checkout root (or put it on `PYTHONPATH`). A minimal probe can be assembled like this:
+
+```python
+import os
+
+from launch import Launch
+from launch.modules import Goal_complete, Objective
+
+launch = Launch(api_key=os.environ["OPENAI_API_KEY"])
+probe = launch.init_probe(protocol={"role": "Complete the assigned task using tools."})
+probe.add_modules([Objective(), Goal_complete()])
+probe.create_objective({"name": "demo", "objective": "Prepare a brief greeting."})
+result = probe.launch()
+print(result)
+```
+
+Running a probe requires a valid OpenAI API key and network access.
+
 ## Repository map
 
 - `launch/launch.py` — `Launch(api_key, ui=False, logging_file=False)` and `init_probe(protocol)`.
@@ -12,7 +32,7 @@ Launch is a small Python package for composing a `Probe` from `Module` instances
 - `launch/modules/` — `Documents`, `ChainOfThought`, `FileSystem`, `CommandLineModule`, `Chat`, `Objective`, and `Goal_complete`, plus the `Module` base class.
 - `main.py`, `example.py`, and `test.py` — host-side scripts using the `Launch`/`Probe` API. `test.py` is an interactive task script, not an assertion-based test suite.
 - `requirements.txt` — OpenAI, PyYAML, python-dotenv, and WebSocket server dependencies.
-- `Documentation/` — repository documentation.
+- `documentation/README.md` — the current repository guide. The documentation folder contains no other documentation files in this checkout.
 
 ## Probe and module behavior
 
@@ -27,7 +47,7 @@ Runtime dispatch accepts only names present in registered tool schemas and check
 - `Documents`: `create_document(tool_args)` and `edit_document(tool_args)` manage `state["working_memory"]`; `get_document(name)` is a helper available to host scripts. Edits replace the first exact occurrence of a non-empty search string.
 - `ChainOfThought`: `add_to_chain_of_thoughts(thought)` appends a note, keeping the newest 100 entries.
 - `FileSystem`: `list_files`, `read_file(path)`, and `write_file(path)` operate under `./workspace` by default. Paths must be relative and resolve within the workspace. Reads key working-memory documents by relative path and put that path on the first line. Writes save the matching workspace document, strip its path header, and may overwrite an existing workspace file. Recursive listing displays symlink entries but never follows or recurses into them, regardless of whether their targets are inside or outside the workspace.
-- `CommandLineModule`: explicitly attach with `probe.add_modules([CommandLineModule(...)])` to register the `run_command` tool. Its constructor accepts `workspace_root=None` (default `./workspace`), a finite timeout from greater than zero through 60 seconds (default 30), and an optional `popen_factory` test seam. Each call parses one command into argv and launches it with `shell=False`, fixed workspace cwd, stdin disabled, a minimal environment (`PATH=os.defpath`, `LANG=C`, `LC_ALL=C`, and on Windows the required `SystemRoot` when present), bounded runtime/output, and at most 100 command/result history pairs in shared state. It screens shell syntax, selected destructive/privilege/network/daemon commands, and detectable paths escaping the resolved workspace. This screening is not an OS sandbox: an allowed executable or project script can still execute code and access resources available to the host identity. Use least privilege and an external OS/container sandbox when hard isolation is required. Command text and captured results are stored in probe state and may appear in opt-in diagnostic snapshots; treat both state and diagnostic artifacts as sensitive. Basic offline command-module checks should use temporary workspace roots and avoid OpenAI credentials or real network access.
+- `CommandLineModule`: explicitly attach with `probe.add_modules([CommandLineModule(...)])` to register `run_command`. Its constructor accepts `workspace_root=None` (default `./workspace`), optional `venv_path=None`, optional `timeout=None` (a finite positive value when set), and an optional `popen_factory` test seam. On POSIX it launches `/bin/bash` (or `/bin/sh`) with `-c`; on Windows it launches `cmd.exe /c`. Thus shell syntax such as pipes, chaining, and redirection is accepted, and outbound network access is not blocked. The child working directory (including optional `cwd`) is resolved within the configured workspace, but command text is not sandboxed to that directory. The environment includes the host `PATH` (with a discovered or explicitly configured virtual environment prepended when applicable), locale values, and `GIT_PAGER`; Windows also receives `SystemRoot` when present. A configured timeout and captured output are bounded; with the default `timeout=None`, no execution timeout is applied. Output is capped at 20,000 characters, and shared state retains at most 100 command/result history pairs. Best-effort screening rejects selected destructive, privilege/identity-change, `find -delete`, and destructive `git clean` forms; this is not comprehensive command parsing or an OS sandbox. An allowed command can execute code and access files, network, and other resources available to the host identity. Use least privilege and an external OS/container sandbox for hard isolation. Command text and captured results are stored in probe state and may appear in opt-in diagnostic snapshots; treat both state and diagnostic artifacts as sensitive.
 - `Chat`: `chat(tool_args)` calls `input()` and is intended for interactive terminal use.
 - `Objective`: `create_objective(tool_args)` and `edit_objective(tool_args)` manage objective state; malformed shapes or unknown edit targets are not additionally validated.
 - `Goal_complete`: `goal_complete(tool_args)` terminates the probe.
@@ -39,10 +59,12 @@ Command execution is opt-in; existing probes do not receive this tool unless the
 ```python
 from launch.modules import CommandLineModule
 
-probe.add_modules([CommandLineModule(workspace_root="./workspace", timeout=30)])
+probe.add_modules([
+    CommandLineModule(workspace_root="./workspace", timeout=30)
+])
 ```
 
-`run_command` accepts one executable and ordinary arguments, not a shell script. It rejects shell operators and selected risky command forms, fixes the child working directory to the resolved workspace, disables interactive stdin, and bounds runtime and captured output. Static command/path screening does not sandbox an allowed executable or its descendants. Use an ordinary least-privilege account and an external OS/container sandbox if hard isolation is required. Command arguments and output are retained in probe state and may appear in opt-in diagnostic snapshots; treat these artifacts as sensitive.
+`run_command` accepts shell command text (for example, `python --version && git status --short`) and runs non-interactively with stdin disabled. `timeout` is optional; if omitted, no execution timeout is applied. The optional `cwd` argument must resolve within the configured workspace, but this is only a working-directory choice, not a filesystem sandbox. The module allows shell syntax and network access. Its static screening only catches selected recognizable destructive or privilege-related command forms and is not comprehensive. Do not run untrusted commands under a privileged account; use an external OS/container sandbox for hard isolation. Command text and captured output are retained in probe state and may appear in opt-in diagnostic snapshots; treat these artifacts as sensitive.
 
 ## Setup and execution notes
 
@@ -68,4 +90,4 @@ Snapshots contain the probe's model input, including system prompt, protocol, wo
 
 When `logging_file=True`, Launch creates `./logs/` relative to the process's current working directory and writes one UTF-8 log per run (`launch-<run_id>.log`). Logs contain Launch logger records, not arbitrary stdout/stderr. Add `logs/` to the host project's `.gitignore` if file logging is enabled. File logging does not start the dashboard; `ui=True` does not write files unless `logging_file=True` is also set.
 
-A Launch instance runs its probes sequentially within one process. Concurrent usage is expected across separate Python processes. Install the dashboard dependency with `pip install -r requirements.txt` (`websockets>=15.0`).
+The package does not provide a scheduler or coordination for concurrent probe runs; each diagnostics session is scoped to a `Probe.launch()` invocation. Install the dashboard dependency with `python -m pip install -r requirements.txt` (`websockets>=15.0`).
