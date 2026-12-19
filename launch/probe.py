@@ -84,15 +84,15 @@ The documentation for all currently loaded tools follows below. Use only these t
         input_list = [
             {
                 "role": "system",
-                "content": yaml.safe_dump(self.system_prompt, sort_keys=False),
+                "content": json.dumps(self.system_prompt),
             },
             {
                 "role": "system",
-                "content": yaml.safe_dump(self.protocol, sort_keys=False),
+                "content": json.dumps(self.protocol),
             },
             {
                 "role": "system",
-                "content": yaml.safe_dump(self.state, sort_keys=False),
+                "content": json.dumps(self.state),
             },
         ]
         input_list.extend(self.history)

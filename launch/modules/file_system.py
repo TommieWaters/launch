@@ -46,8 +46,9 @@ class FileSystem(Module):
             "name": "write_file",
             "description": (
                 "Write the working-memory document named by a relative workspace path. "
-                "The document's first line must be that path; it is stripped before "
-                "writing. Existing files inside the workspace may be overwritten."
+                "The document may be plain file content or may start with the exact "
+                "matching workspace path on its first line; a matching path header is "
+                "stripped before writing. Existing files inside the workspace may be overwritten."
             ),
             "parameters": {
                 "type": "object",
@@ -87,12 +88,14 @@ class FileSystem(Module):
     system_prompt = [
         (
             "Use list_files() to see the files and folders in the workspace. "
-            "Use read_file(path) to load a workspace file into working memory with its "
-            "path on the first line so you can edit it and save it back. "
-            "if reading in multiple files read them in one batch rather than one function call at a time"
-            "Use write_file(path) to save the working-memory document keyed by that relative "
-            "path. Its first line must match the path and is stripped before writing; "
-            "existing files inside the workspace may be overwritten."
+            "Use read_file(path) to load a workspace file into working memory; it adds the "
+            "workspace-relative path as the first line. When editing that document, preserve "
+            "the path line. For a new document created directly in working memory, plain file "
+            "content is valid; do not add a path line. write_file(path) accepts either form and "
+            "strips a first line only when it exactly matches the requested workspace-relative "
+            "path. The destination is selected by the write_file path and the working-memory "
+            "document with that same key. Existing workspace files may be overwritten. "
+            "If reading multiple files, read them in one batch rather than one function call at a time."
         ),
     ]
 
@@ -148,13 +151,10 @@ class FileSystem(Module):
 
             lines = raw_content.splitlines(keepends=True)
             first_line = lines[0].rstrip("\r\n")
-            _, header_target = self._resolve_workspace_path(first_line)
-            if header_target != target:
-                raise ValueError(
-                    f"Document '{rel_display}' has path header '{first_line}', which does not match the requested path."
-                )
-
-            body = "".join(lines[1:])
+            # Files loaded by read_file carry a path header in working memory. Treat
+            # it as metadata only when it exactly matches this document's destination;
+            # otherwise the content may be ordinary Markdown (or other file content).
+            body = "".join(lines[1:]) if first_line == rel_display else raw_content
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(body, encoding="utf-8")
             result = f"Wrote workspace file: {rel_display}."
