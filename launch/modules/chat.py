@@ -51,7 +51,7 @@ class Chat(Module):
         prompt = tool_args.get("chat")
         logger.info("Chat interaction started | operation=chat, outcome=started")
         try:
-            reply = input(prompt)
+            reply = input(f"\n{prompt}\n\n")
         except Exception as exc:
             logger.error(
                 "Chat interaction failed | operation=chat, outcome=error, error_type=%s",
