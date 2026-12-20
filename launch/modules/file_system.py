@@ -45,17 +45,16 @@ class FileSystem(Module):
             "type": "function",
             "name": "write_file",
             "description": (
-                "Write the working-memory document named by a relative workspace path. "
-                "The document may be plain file content or may start with the exact "
-                "matching workspace path on its first line; a matching path header is "
-                "stripped before writing. Existing files inside the workspace may be overwritten."
+                "Write the working-memory document whose explicit path metadata matches "
+                "this relative workspace path. Document content is written exactly as stored; "
+                "existing files inside the workspace may be overwritten."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Relative file path of the working-memory document to write.",
+                        "description": "Relative workspace path used to select a document by its explicit path metadata and as the write destination.",
                     },
                 },
                 "required": ["path"],
@@ -66,8 +65,8 @@ class FileSystem(Module):
             "type": "function",
             "name": "read_file",
             "description": (
-                "Read an existing file from the workspace and load it into working memory "
-                "as a document with its relative path as the first line."
+                "Read an existing file from the workspace and load its exact contents as a "
+                "document, recording the relative workspace path as separate metadata."
             ),
             "parameters": {
                 "type": "object",
@@ -87,15 +86,13 @@ class FileSystem(Module):
     ]
     system_prompt = [
         (
-            "Use list_files() to see the files and folders in the workspace. "
-            "Use read_file(path) to load a workspace file into working memory; it adds the "
-            "workspace-relative path as the first line. When editing that document, preserve "
-            "the path line. For a new document created directly in working memory, plain file "
-            "content is valid; do not add a path line. write_file(path) accepts either form and "
-            "strips a first line only when it exactly matches the requested workspace-relative "
-            "path. The destination is selected by the write_file path and the working-memory "
-            "document with that same key. Existing workspace files may be overwritten. "
-            "If reading multiple files, read them in one batch rather than one function call at a time."
+            "Use list_files() to see the files and folders in the workspace. read_file(path) "
+            "stores the file's exact contents and records its relative workspace path separately "
+            "as the document's path metadata. write_file(path) selects the unique working-memory "
+            "document whose explicit path metadata matches path and writes its content unchanged; "
+            "documents without path metadata cannot be written. Paths must be relative and remain "
+            "inside the workspace. Existing workspace files may be overwritten. If reading multiple "
+            "files, read them in one batch rather than one function call at a time."
         ),
     ]
 
@@ -142,21 +139,31 @@ class FileSystem(Module):
                 raise ValueError("A file path inside the workspace is required.")
 
             rel_display = str(target.relative_to(root))
-            working_memory = self.state.get("working_memory", {})
-            raw_content = working_memory[rel_display]
-            if not isinstance(raw_content, str) or not raw_content:
+            documents = self.state.get("working_memory", [])
+            matches = [
+                document
+                for document in documents
+                if isinstance(document, dict) and document.get("path") == rel_display
+            ]
+            if not matches:
                 raise ValueError(
-                    f"Working-memory document '{rel_display}' is empty or invalid."
+                    f"No working-memory document has the explicit path '{rel_display}'. "
+                    "Assign a path when creating the document before writing it."
+                )
+            if len(matches) > 1:
+                raise ValueError(
+                    f"Multiple working-memory documents have the path '{rel_display}'; "
+                    "the destination is ambiguous."
                 )
 
-            lines = raw_content.splitlines(keepends=True)
-            first_line = lines[0].rstrip("\r\n")
-            # Files loaded by read_file carry a path header in working memory. Treat
-            # it as metadata only when it exactly matches this document's destination;
-            # otherwise the content may be ordinary Markdown (or other file content).
-            body = "".join(lines[1:]) if first_line == rel_display else raw_content
+            content = matches[0].get("contents")
+            if not isinstance(content, str):
+                raise TypeError(
+                    f"Working-memory document at '{rel_display}' has invalid content."
+                )
+
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(body, encoding="utf-8")
+            target.write_text(content, encoding="utf-8")
             result = f"Wrote workspace file: {rel_display}."
         except Exception as exc:
             logger.error(
@@ -167,7 +174,7 @@ class FileSystem(Module):
 
         logger.info(
             "Workspace file written | operation=write, outcome=success, char_count=%d",
-            len(body),
+            len(content),
         )
         return result
 
@@ -191,8 +198,9 @@ class FileSystem(Module):
 
             content = target.read_text(encoding="utf-8")
             rel_display = str(target.relative_to(root))
-            doc_content = f"{rel_display}\n{content}"
-            self.create_document({"title": rel_display, "content": doc_content})
+            self.create_document(
+                {"title": rel_display, "content": content, "path": rel_display}
+            )
         except Exception as exc:
             logger.warning(
                 "Workspace file read failed | operation=read, outcome=error, error_type=%s",

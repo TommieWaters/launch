@@ -39,6 +39,9 @@ def test_documents_create_get_and_edit_first_exact_match():
 
     assert "updated" in result
     assert module.get_document("notes") == "green red blue"
+    assert module.state["working_memory"] == [
+        {"name": "notes", "contents": "green red blue", "path": None}
+    ]
 
 
 def test_documents_edit_missing_document_does_not_create_it():
@@ -47,7 +50,7 @@ def test_documents_edit_missing_document_does_not_create_it():
     result = module.edit_document({"title": "missing", "search": "x", "replace": "y"})
 
     assert "does not exist" in result
-    assert module.state["working_memory"] == {}
+    assert module.state["working_memory"] == []
 
 
 def test_documents_edit_without_exact_match_leaves_content_unchanged():
@@ -58,3 +61,35 @@ def test_documents_edit_without_exact_match_leaves_content_unchanged():
 
     assert "no exact match" in result
     assert module.get_document("notes") == "existing text"
+
+
+def test_documents_create_and_edit_preserve_path_metadata():
+    module = Documents()
+    module.create_document(
+        {"title": "notes", "content": "before", "path": "drafts/notes.md"}
+    )
+
+    result = module.edit_document(
+        {"title": "notes", "search": "before", "replace": "after"}
+    )
+
+    assert "updated" in result
+    assert module.state["working_memory"] == [
+        {"name": "notes", "contents": "after", "path": "drafts/notes.md"}
+    ]
+    assert module.get_document("notes") == "after"
+
+
+def test_documents_without_path_are_valid_and_omitted_path_update_preserves_it():
+    module = Documents()
+    module.create_document({"title": "notes", "content": "first"})
+    assert module.state["working_memory"][0]["path"] is None
+
+    module.create_document(
+        {"title": "notes", "content": "second", "path": "notes.txt"}
+    )
+    module.create_document({"title": "notes", "content": "third"})
+
+    assert module.state["working_memory"] == [
+        {"name": "notes", "contents": "third", "path": "notes.txt"}
+    ]

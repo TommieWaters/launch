@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import logging
 import time
@@ -93,6 +94,12 @@ The documentation for all currently loaded tools follows below. Use only these t
             {
                 "role": "system",
                 "content": json.dumps(self.state),
+            },
+            {
+                "role": "system",
+                "content": json.dumps(
+                    {"current_datetime": datetime.now().astimezone().isoformat()}
+                ),
             },
         ]
         input_list.extend(self.history)

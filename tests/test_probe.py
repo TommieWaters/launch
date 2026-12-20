@@ -1,3 +1,4 @@
+from datetime import datetime
 from types import SimpleNamespace
 
 from launch.modules import Documents, Goal_complete, Objective
@@ -45,12 +46,19 @@ def test_get_input_list_serializes_prompts_protocol_and_state_as_yaml(monkeypatc
 
     inputs = probe.get_input_list()
 
-    assert [item["role"] for item in inputs] == ["system", "system", "system", "user"]
+    assert [item["role"] for item in inputs] == [
+        "system", "system", "system", "system", "user"
+    ]
     import yaml
 
     assert yaml.safe_load(inputs[0]["content"]) == probe.system_prompt
     assert yaml.safe_load(inputs[1]["content"]) == {"role": "test"}
     assert yaml.safe_load(inputs[2]["content"]) == {"example": {"status": "ready"}}
+    timestamp = datetime.fromisoformat(
+        yaml.safe_load(inputs[3]["content"])["current_datetime"]
+    )
+    assert timestamp.tzinfo is not None
+    assert abs((datetime.now().astimezone() - timestamp).total_seconds()) < 5
     assert inputs[-1] == {"role": "user", "content": "hello"}
 
 
@@ -61,7 +69,7 @@ def test_add_modules_registers_tools_and_shares_probe_state(monkeypatch):
     probe.create_document({"title": "notes", "content": "remember this"})
     probe.create_objective({"name": "work", "objective": {"status": "pending"}})
 
-    assert probe.state["working_memory"]["notes"] == "remember this"
+    assert probe.state["working_memory"][0] == {"name": "notes", "contents": "remember this", "path": None}
     assert probe.state["objectives"]["work"] == {"status": "pending"}
     assert {schema["name"] for schema in probe.tool_schema} == {
         "create_document",
@@ -102,7 +110,7 @@ def test_launch_dispatches_module_calls_and_terminates_without_real_api(monkeypa
     result = probe.launch()
 
     assert result is finish_call
-    assert probe.state["working_memory"]["notes"] == "created by tool"
+    assert probe.state["working_memory"][0]["contents"] == "created by tool"
     assert len(client.responses.calls) == 2
     assert client.responses.calls[0]["model"] == "gpt-6-luna"
     assert {tool["name"] for tool in client.responses.calls[0]["tools"]} == {
